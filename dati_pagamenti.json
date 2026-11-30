@@ -63,7 +63,7 @@
                     "metodo_pagato": "Contanti"
                 },
                 "Mario Montanari": {
-                    "acconto": false,
+                    "acconto": true,
                     "pagato": false,
                     "metodo_acconto": "Contanti",
                     "metodo_pagato": "Contanti"
@@ -81,13 +81,13 @@
                     "metodo_pagato": "Contanti"
                 },
                 "Daniele Tonni": {
-                    "acconto": false,
+                    "acconto": true,
                     "pagato": false,
                     "metodo_acconto": "Contanti",
                     "metodo_pagato": "Contanti"
                 },
                 "Ethan Greci": {
-                    "acconto": false,
+                    "acconto": true,
                     "pagato": false,
                     "metodo_acconto": "Contanti",
                     "metodo_pagato": "Contanti"
@@ -105,7 +105,7 @@
                     "metodo_pagato": "Contanti"
                 },
                 "Michele Felice": {
-                    "acconto": false,
+                    "acconto": true,
                     "pagato": false,
                     "metodo_acconto": "Contanti",
                     "metodo_pagato": "Contanti"
@@ -141,13 +141,13 @@
                     "metodo_pagato": "Contanti"
                 },
                 "Gabriele Buttarelli": {
-                    "acconto": false,
+                    "acconto": true,
                     "pagato": false,
                     "metodo_acconto": "Contanti",
                     "metodo_pagato": "Contanti"
                 },
                 "Andrea Bashmili": {
-                    "acconto": false,
+                    "acconto": true,
                     "pagato": false,
                     "metodo_acconto": "Contanti",
                     "metodo_pagato": "Contanti"
@@ -169,7 +169,7 @@
                 "Mirko Bardelloni": 1,
                 "Andrea Bashmili": 1,
                 "Matteo Bignotti": 1,
-                "Gabriele Buttarelli": 4,
+                "Gabriele Buttarelli": 1,
                 "Lorenzo Carè": 4,
                 "Antonio Cavuoto": 1,
                 "Edoardo Cominelli": 1,
