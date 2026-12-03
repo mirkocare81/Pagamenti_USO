@@ -20,10 +20,13 @@ def _safe_get_event_loop():
 
 asyncio.get_event_loop = _safe_get_event_loop
 
+import base64
 from datetime import datetime
 import json
 import os
+import urllib.error
 import urllib.parse
+import urllib.request
 import pandas as pd
 import streamlit as st
 
@@ -41,6 +44,12 @@ IMPORTO_SALDO_BASE = 160
 PIN_ADMIN_DEFAULT = "Uso2011"
 PIN_MODIFICA_DEFAULT = "Uso2011"
 METODI_PAGAMENTO = ["Contanti", "Bonifico"]
+
+# Configurazione repository GitHub
+GITHUB_REPO_URL_DEFAULT = "https://github.com/mirkocare81/Pagamenti_USO"
+GITHUB_OWNER_DEFAULT = "mirkocare81"
+GITHUB_REPO_DEFAULT = "Pagamenti_USO"
+GITHUB_BRANCH_DEFAULT = "main"
 
 # --- GESTIONE PERSISTENZA DATI (FILE JSON) ---
 FILE_DATI = "dati_pagamenti.json"
@@ -249,8 +258,98 @@ def salva_dati(stato_app):
     st.session_state.ultimo_salvataggio = datetime.now().strftime("%H:%M:%S")
 
 
+def serializza_json_testo(stato_app):
+    return json.dumps(stato_app, ensure_ascii=False, indent=4)
+
+
 def serializza_json(stato_app):
-    return json.dumps(stato_app, ensure_ascii=False, indent=4).encode("utf-8")
+    return serializza_json_testo(stato_app).encode("utf-8")
+
+
+# --- SINCRONIZZAZIONE DIRETTA SU GITHUB ---
+def get_github_token_configurato():
+    token_env = os.environ.get("GITHUB_TOKEN", "").strip()
+    if token_env:
+        return token_env
+    try:
+        if "GITHUB_TOKEN" in st.secrets:
+            return str(st.secrets["GITHUB_TOKEN"]).strip()
+    except Exception:
+        pass
+    return ""
+
+
+def sincronizza_json_su_github(
+    stato_app,
+    token,
+    owner=GITHUB_OWNER_DEFAULT,
+    repo=GITHUB_REPO_DEFAULT,
+    path=FILE_DATI,
+    branch=GITHUB_BRANCH_DEFAULT,
+):
+    """Crea o aggiorna `path` nella repository GitHub tramite Contents API."""
+    token_pulito = (token or "").strip()
+    if not token_pulito:
+        raise ValueError("Token GitHub mancante.")
+
+    owner_pulito = (owner or GITHUB_OWNER_DEFAULT).strip()
+    repo_pulito = (repo or GITHUB_REPO_DEFAULT).strip()
+    path_pulito = (path or FILE_DATI).strip().lstrip("/")
+    branch_pulito = (branch or GITHUB_BRANCH_DEFAULT).strip()
+
+    encoded_path = urllib.parse.quote(path_pulito, safe="/")
+    api_url = (
+        f"https://api.github.com/repos/{owner_pulito}/{repo_pulito}/contents/{encoded_path}"
+    )
+
+    headers = {
+        "Accept": "application/vnd.github+json",
+        "Authorization": f"Bearer {token_pulito}",
+        "X-GitHub-Api-Version": "2022-11-28",
+        "User-Agent": "USO-Nuvolento-Pagamenti-App",
+    }
+
+    sha_esistente = None
+    get_url = f"{api_url}?ref={urllib.parse.quote(branch_pulito)}"
+    req_get = urllib.request.Request(get_url, headers=headers, method="GET")
+    try:
+        with urllib.request.urlopen(req_get, timeout=15) as resp_get:
+            info_file = json.loads(resp_get.read().decode("utf-8"))
+            sha_esistente = info_file.get("sha")
+    except urllib.error.HTTPError as e:
+        if e.code != 404:
+            dettaglio = e.read().decode("utf-8", errors="replace")
+            raise RuntimeError(f"Errore lettura file su GitHub ({e.code}): {dettaglio}")
+
+    contenuto_b64 = base64.b64encode(
+        serializza_json_testo(stato_app).encode("utf-8")
+    ).decode("ascii")
+
+    payload = {
+        "message": f"Aggiorna {path_pulito} ({datetime.now().strftime('%Y-%m-%d %H:%M:%S')})",
+        "content": contenuto_b64,
+        "branch": branch_pulito,
+    }
+    if sha_esistente:
+        payload["sha"] = sha_esistente
+
+    req_put = urllib.request.Request(
+        api_url,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={**headers, "Content-Type": "application/json"},
+        method="PUT",
+    )
+
+    try:
+        with urllib.request.urlopen(req_put, timeout=15) as resp_put:
+            risultato = json.loads(resp_put.read().decode("utf-8"))
+            commit_info = risultato.get("commit") or {}
+            return commit_info.get("html_url") or (
+                f"https://github.com/{owner_pulito}/{repo_pulito}/blob/{branch_pulito}/{path_pulito}"
+            )
+    except urllib.error.HTTPError as e:
+        dettaglio = e.read().decode("utf-8", errors="replace")
+        raise RuntimeError(f"Errore salvataggio su GitHub ({e.code}): {dettaglio}")
 
 
 # --- FUNZIONE PER ESPORTARE IN CSV ---
@@ -624,6 +723,52 @@ with st.expander("🔐 Pannello Amministratore (PIN)"):
         if st.button("🔒 Blocca Pannello Admin", use_container_width=True):
             st.session_state.admin_sbloccato = False
             st.rerun()
+
+        st.markdown("#### 🌐 Sincronizzazione GitHub")
+        st.markdown(
+            f"<p style='color: #64748b; font-size: 0.82em;'>Repository: <b>{GITHUB_REPO_URL_DEFAULT}</b> · File: <b>{FILE_DATI}</b></p>",
+            unsafe_allow_html=True,
+        )
+
+        token_segreto = get_github_token_configurato()
+        gh_token_input = st.text_input(
+            "GitHub Token (opzionale se impostato in Secrets/ENV)",
+            type="password",
+            value=token_segreto,
+            key="gh_token_input",
+            placeholder="ghp_...",
+        )
+        gh_branch_input = st.text_input(
+            "Branch GitHub",
+            value=GITHUB_BRANCH_DEFAULT,
+            key="gh_branch_input",
+        )
+        gh_path_input = st.text_input(
+            "Percorso file nella repository",
+            value=FILE_DATI,
+            key="gh_path_input",
+        )
+
+        if st.button(
+            f"🔄 Sincronizza {FILE_DATI} su GitHub",
+            type="primary",
+            use_container_width=True,
+        ):
+            salva_dati(stato_app)
+            try:
+                commit_url = sincronizza_json_su_github(
+                    stato_app=stato_app,
+                    token=gh_token_input,
+                    owner=GITHUB_OWNER_DEFAULT,
+                    repo=GITHUB_REPO_DEFAULT,
+                    path=gh_path_input,
+                    branch=gh_branch_input,
+                )
+                st.success(
+                    f"File `{gh_path_input}` sincronizzato su GitHub! [Apri commit]({commit_url})"
+                )
+            except Exception as e:
+                st.error(f"Sincronizzazione fallita: {e}")
 
         st.markdown("#### 👥 Utenti, PIN e Permessi")
         for u_nome in list(utenti_dict.keys()):
